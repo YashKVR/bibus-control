@@ -1,4 +1,4 @@
-"""Jog the column motor from the keyboard.
+"""Jog the column motor from a pygame window.
 
 The Arduino sketch listens at 115200 baud for one character:
   U  drive the column upward
@@ -6,18 +6,18 @@ The Arduino sketch listens at 115200 baud for one character:
   S  stop
 
 Hold Up to raise the column and Down to lower it. Releasing the key sends S.
+Arrow keys are handled by the window, so the terminal does not echo them.
 """
 
 from __future__ import annotations
 
 import argparse
-import select
-import sys
-import termios
-import threading
+import os
 import time
-import tty
 
+os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
+
+import pygame
 import serial
 from serial.tools import list_ports
 
@@ -25,11 +25,15 @@ UP = b"U"
 DOWN = b"D"
 STOP = b"S"
 
+WINDOW = (480, 240)
+STOPPED_COLOR = (48, 50, 54)
+UP_COLOR = (32, 122, 72)
+DOWN_COLOR = (36, 86, 158)
+
 
 class Column:
     def __init__(self, port: str, baud: int, reset_delay: float) -> None:
         self._ser = serial.Serial(port, baud, timeout=0.1)
-        self._lock = threading.Lock()
         self._state: str | None = None
         if reset_delay > 0:
             time.sleep(reset_delay)
@@ -42,12 +46,11 @@ class Column:
             self._ser.close()
 
     def _send(self, command: bytes, state: str) -> None:
-        with self._lock:
-            if self._state == state:
-                return
-            self._ser.write(command)
-            self._ser.flush()
-            self._state = state
+        if self._state == state:
+            return
+        self._ser.write(command)
+        self._ser.flush()
+        self._state = state
         print(f"Column: {state}", flush=True)
 
     def up(self) -> None:
@@ -78,100 +81,66 @@ def resolve_port(requested: str | None) -> str:
     return ports[0].device
 
 
-def run_hold(column: Column) -> None:
-    """Hold an arrow to move. Release it to stop. The listener is global."""
-    from pynput import keyboard
-
-    held: set[str] = set()
-    lock = threading.Lock()
-
-    def apply() -> None:
-        with lock:
-            raising = "up" in held
-            lowering = "down" in held
-        if raising and not lowering:
-            column.up()
-        elif lowering and not raising:
-            column.down()
-        else:
-            column.stop()
-
-    def direction(key: keyboard.Key | keyboard.KeyCode) -> str | None:
-        if key == keyboard.Key.up:
-            return "up"
-        if key == keyboard.Key.down:
-            return "down"
-        return None
-
-    def on_press(key: keyboard.Key | keyboard.KeyCode) -> bool | None:
-        if key == keyboard.Key.esc:
-            return False
-        name = direction(key)
-        if name is None:
-            return None
-        with lock:
-            if name in held:
-                return None
-            held.add(name)
-        apply()
-        return None
-
-    def on_release(key: keyboard.Key | keyboard.KeyCode) -> None:
-        name = direction(key)
-        if name is None:
-            return
-        with lock:
-            held.discard(name)
-        apply()
-
-    print("Hold Up to raise the column. Hold Down to lower it. Release to stop.")
-    print("Esc or Ctrl+C quits. Arrow keys are read from any focused window.")
-    with keyboard.Listener(on_press=on_press, on_release=on_release) as listener:
-        listener.join()
-
-
-def run_latch(column: Column) -> None:
-    """Terminal-only control. The motor keeps running until Space, the other arrow, or q."""
-    fd = sys.stdin.fileno()
-    old = termios.tcgetattr(fd)
-    print("Up raises the column, Down lowers it, Space stops, q quits.")
-    print("The motor keeps running until you stop it.")
-    try:
-        tty.setcbreak(fd)
-        while True:
-            ready, _, _ = select.select([sys.stdin], [], [], 0.2)
-            if not ready:
-                continue
-            key = sys.stdin.read(1)
-            if key == "\x1b":
-                if not _read_arrow(column):
-                    break
-                continue
-            if key in (" ", "s", "S"):
-                column.stop()
-            elif key in ("q", "Q", "\x03"):
-                break
-    finally:
-        termios.tcsetattr(fd, termios.TCSADRAIN, old)
-
-
-def _read_arrow(column: Column) -> bool:
-    """Consume an escape sequence. Return False when a bare Esc should quit."""
-    ready, _, _ = select.select([sys.stdin], [], [], 0.05)
-    if not ready:
-        return False
-    second = sys.stdin.read(1)
-    if second not in ("[", "O"):
-        return True
-    ready, _, _ = select.select([sys.stdin], [], [], 0.05)
-    if not ready:
-        return True
-    arrow = sys.stdin.read(1)
-    if arrow == "A":
+def apply_keys(column: Column, held: set[int]) -> tuple[str, tuple[int, int, int]]:
+    raising = pygame.K_UP in held
+    lowering = pygame.K_DOWN in held
+    if raising and not lowering:
         column.up()
-    elif arrow == "B":
+        return "UP", UP_COLOR
+    if lowering and not raising:
         column.down()
-    return True
+        return "DOWN", DOWN_COLOR
+    column.stop()
+    return "STOPPED", STOPPED_COLOR
+
+
+def draw(screen: pygame.Surface, label: str, color: tuple[int, int, int], font: pygame.font.Font, hint_font: pygame.font.Font) -> None:
+    screen.fill(color)
+    title = font.render(label, True, (255, 255, 255))
+    hint = hint_font.render("Hold Up or Down. Release to stop. Esc quits.", True, (230, 230, 230))
+    screen.blit(title, title.get_rect(center=(WINDOW[0] // 2, 100)))
+    screen.blit(hint, hint.get_rect(center=(WINDOW[0] // 2, 175)))
+    pygame.display.flip()
+
+
+def run(column: Column) -> None:
+    """Hold an arrow in the control window to move. Release it to stop."""
+    try:
+        pygame.display.init()
+        pygame.font.init()
+    except pygame.error as exc:
+        raise SystemExit(f"Could not open the control window: {exc}") from exc
+
+    pygame.key.set_repeat(0)
+    screen = pygame.display.set_mode(WINDOW)
+    pygame.display.set_caption("Column control")
+    font = pygame.font.Font(None, 84)
+    hint_font = pygame.font.Font(None, 28)
+    clock = pygame.time.Clock()
+    held: set[int] = set()
+
+    print("Use the Column control window. Hold Up or Down, release to stop.")
+    try:
+        running = True
+        while running:
+            for event in pygame.event.get():
+                if event.type == pygame.QUIT:
+                    running = False
+                elif event.type == pygame.KEYDOWN:
+                    if event.key == pygame.K_ESCAPE:
+                        running = False
+                    elif event.key in (pygame.K_UP, pygame.K_DOWN):
+                        held.add(event.key)
+                elif event.type == pygame.KEYUP:
+                    held.discard(event.key)
+                elif event.type in (pygame.WINDOWFOCUSLOST, pygame.WINDOWMINIMIZED):
+                    held.clear()
+
+            label, color = apply_keys(column, held)
+            draw(screen, label, color, font, hint_font)
+            clock.tick(60)
+    finally:
+        pygame.quit()
 
 
 def parse_args() -> argparse.Namespace:
@@ -183,12 +152,6 @@ def parse_args() -> argparse.Namespace:
         type=float,
         default=2.0,
         help="Seconds to wait after opening the port so the board can finish resetting",
-    )
-    parser.add_argument(
-        "--mode",
-        choices=("hold", "latch"),
-        default="hold",
-        help="hold: move only while the arrow is held (default). latch: arrow starts motion, Space stops it",
     )
     parser.add_argument("--list-ports", action="store_true", help="Print serial ports and exit")
     return parser.parse_args()
@@ -215,16 +178,7 @@ def main() -> None:
         ) from exc
 
     try:
-        if args.mode == "hold":
-            try:
-                run_hold(column)
-            except Exception as exc:
-                raise SystemExit(
-                    f"Could not read the arrow keys ({exc}).\n"
-                    "Run again with --mode latch to control the column from this terminal."
-                ) from exc
-        else:
-            run_latch(column)
+        run(column)
     except KeyboardInterrupt:
         pass
     finally:
