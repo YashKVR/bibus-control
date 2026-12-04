@@ -120,7 +120,7 @@ def draw_view(
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Check vertical alignment of one object in the D435i view.")
     parser.add_argument("object", nargs="?", help="Class name to align with, for example bottle")
-    parser.add_argument("--model", default="yolov8n.pt", help="Ultralytics model weights (default: yolov8n.pt)")
+    parser.add_argument("--model", default="yolo26n.pt", help="Ultralytics model weights (default: yolo26n.pt)")
     parser.add_argument("--conf", type=float, default=0.4, help="Confidence threshold (default: 0.4)")
     parser.add_argument(
         "--tolerance",

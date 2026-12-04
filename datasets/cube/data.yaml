@@ -1,0 +1,7 @@
+# Ultralytics dataset for cube detection.
+# Capture with capture_images.py, annotate with annotate_images.py, then train with fine_tune.py.
+path: .
+train: images/train
+val: images/val
+names:
+  0: cube

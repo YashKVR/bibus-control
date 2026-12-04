@@ -1,6 +1,6 @@
 # bibus-control
 
-Control a telescopic column and a RealSense D435i. The column motor takes single-character serial commands (`U` up, `D` down, `S` stop) at 115200 baud. Object scripts use YOLOv8 on the color image and read distance from the aligned depth image.
+Control a telescopic column and a RealSense D435i. The column motor takes single-character serial commands (`U` up, `D` down, `S` stop) at 115200 baud. Object scripts use YOLO26 on the color image and read distance from the aligned depth image.
 
 ## Install
 
@@ -10,9 +10,59 @@ Python 3.10 or newer and [uv](https://docs.astral.sh/uv/) are required.
 uv sync
 ```
 
-The first camera run downloads `yolov8n.pt`. Detection uses the GPU when CUDA is available.
+The first camera run downloads `yolo26n.pt`. Detection uses the GPU when CUDA is available.
 
 Plug the D435i into a USB 3 port with a USB 3 cable. The column controller is usually `/dev/ttyACM0` or `/dev/ttyUSB0`. Your user needs to be in the `dialout` group to open that port.
+
+## Cube fine-tuning
+
+Train a cube detector from RealSense images, then point the existing inference scripts at `models/cube.pt`.
+
+```text
+datasets/cube/
+  images/unlabeled/   # capture_images.py writes here
+  images/train/       # filled by fine_tune.py
+  images/val/
+  labels/unlabeled/   # annotate_images.py writes here
+  labels/train/
+  labels/val/
+  data.yaml
+models/cube.pt        # exported by fine_tune.py
+```
+
+1. Capture images:
+
+```bash
+uv run python capture_images.py
+```
+
+Space saves a frame. `q` or Esc quits.
+
+2. Annotate cubes one image at a time:
+
+```bash
+uv run python annotate_images.py
+```
+
+Drag to draw a box. `n` / Space save and go next, `p` previous, `d` delete last box, `c` clear, `s` save, `q` quit.
+
+If you prefer CVAT, import `datasets/cube/images/unlabeled/`, export YOLO 1.1 labels, and put matching `.txt` files in `datasets/cube/labels/unlabeled/`.
+
+3. Fine-tune YOLO26n and export weights:
+
+```bash
+uv run python fine_tune.py
+```
+
+This splits labeled images into train/val, trains from `yolo26n.pt`, and copies the best checkpoint to `models/cube.pt`.
+
+4. Run inference with the fine-tuned model:
+
+```bash
+uv run python obj_det.py --model models/cube.pt --classes cube
+uv run python vertical_align.py cube --model models/cube.pt
+uv run python auto_align_vertically.py cube --port /dev/ttyACM0 --model models/cube.pt
+```
 
 ## Run
 
@@ -24,6 +74,7 @@ With the object in view, the column moves up when it is above the white center l
 
 ```bash
 uv run python auto_align_vertically.py bottle --port /dev/ttyACM0
+uv run python auto_align_vertically.py cube --port /dev/ttyACM0 --model models/cube.pt
 ```
 
 Press **q**, **Esc**, or **Ctrl+C** to stop the motor.
@@ -41,6 +92,7 @@ uv run python auto_align_vertically.py --list-cameras
 
 ```bash
 uv run python vertical_align.py bottle
+uv run python vertical_align.py cube --model models/cube.pt
 ```
 
 Press **q** or **Esc** to quit. Raise or lower the column until the center sits on the white line.
@@ -51,7 +103,7 @@ Press **q** or **Esc** to quit. Raise or lower the column until the center sits 
 
 ```bash
 uv run python obj_det.py
-uv run python obj_det.py --classes person bottle
+uv run python obj_det.py --model models/cube.pt --classes cube
 uv run python obj_det.py --list-cameras
 ```
 

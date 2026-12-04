@@ -1,6 +1,6 @@
 """Detect objects with an Intel RealSense D435i.
 
-The color image is passed to YOLOv8. Each box is labeled with the class,
+The color image is passed to YOLO26. Each box is labeled with the class,
 confidence, and the median depth inside the box.
 
 Press q or Esc to quit.
@@ -118,7 +118,7 @@ def resolve_device(requested: str | None) -> str:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Detect objects with a RealSense D435i.")
-    parser.add_argument("--model", default="yolov8n.pt", help="Ultralytics model weights (default: yolov8n.pt)")
+    parser.add_argument("--model", default="yolo26n.pt", help="Ultralytics model weights (default: yolo26n.pt)")
     parser.add_argument("--conf", type=float, default=0.4, help="Confidence threshold (default: 0.4)")
     parser.add_argument("--width", type=int, default=640, help="Color and depth width (default: 640)")
     parser.add_argument("--height", type=int, default=480, help="Color and depth height (default: 480)")

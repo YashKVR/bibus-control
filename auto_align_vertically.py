@@ -130,7 +130,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--port", help="Serial port of the column controller, for example /dev/ttyACM0")
     parser.add_argument("--baud", type=int, default=115200, help="Baud rate (default: 115200)")
     parser.add_argument("--reset-delay", type=float, default=2.0, help="Seconds to wait after opening the serial port")
-    parser.add_argument("--model", default="yolov8n.pt", help="Ultralytics model weights (default: yolov8n.pt)")
+    parser.add_argument("--model", default="yolo26n.pt", help="Ultralytics model weights (default: yolo26n.pt)")
     parser.add_argument("--conf", type=float, default=0.4, help="Confidence threshold (default: 0.4)")
     parser.add_argument("--tolerance", type=float, default=40, help="Alignment band in pixels (default: 40)")
     parser.add_argument(

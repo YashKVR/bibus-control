@@ -9,5 +9,18 @@ wheels/
 # Virtual environments
 .venv
 
-# Downloaded detector weights
+# Downloaded and trained detector weights
 *.pt
+!models/.gitkeep
+
+# Captured / annotated training data
+datasets/cube/images/unlabeled/*
+datasets/cube/images/train/*
+datasets/cube/images/val/*
+datasets/cube/labels/unlabeled/*
+datasets/cube/labels/train/*
+datasets/cube/labels/val/*
+!datasets/cube/**/.gitkeep
+
+# Ultralytics training runs
+runs/
